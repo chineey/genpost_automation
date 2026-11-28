@@ -133,3 +133,95 @@ Return ONLY valid JSON with a "posts" array. Do not include markdown or code fen
   const data = JSON.parse(response.text ?? "{}");
   return (data.posts ?? []) as GeneratedPost[];
 }
+
+// ─── Reply Generator (with strict topic safety classification) ───────────────
+export interface ReplyTargetInput {
+  id: string;
+  author_username: string;
+  text: string;
+}
+
+export interface GeneratedReplyResult {
+  tweet_id: string;
+  safe: boolean;
+  skip_reason?: string;
+  reply_content: string;
+}
+
+export async function generateReplies({
+  targets,
+  additionalContext,
+  memoryContext,
+}: {
+  targets: ReplyTargetInput[];
+  additionalContext?: string;
+  memoryContext?: WritingContext | null;
+}): Promise<GeneratedReplyResult[]> {
+  if (targets.length === 0) return [];
+
+  const client = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+  const memoryBlock = memoryContext ? formatMemoryPromptBlock(memoryContext) : "";
+
+  const postsList = targets
+    .map((t, i) => `${i + 1}. [id=${t.id}] @${t.author_username}: ${t.text}`)
+    .join("\n\n");
+
+  const prompt = `
+You are writing authentic, high-engagement replies to X (Twitter) posts on behalf of the user.
+
+First, for EACH post below, strictly check if it is about ANY of these disallowed topics:
+- Politics, elections, politicians, government policy, geopolitical conflict
+- Religion or religious debates
+- Tragedy, death, violence, disasters, mourning, or sensitive breaking news
+- Adult / NSFW / sexually explicit content
+- Ads, sponsored promotions, or affiliate promos
+
+If a post touches ANY of those topics, set "safe": false, provide a short "skip_reason", and set "reply_content": "".
+
+For every safe post ("safe": true), write ONE concise, natural, human-sounding reply that adds value, wit, a sharp insight, or a thoughtful follow-up question.
+${memoryBlock ? `\n=== THIS USER'S VOICE & MEMORY ===\n${memoryBlock}\nMatch this person's real voice, slang, and rhythm above all else. Never shoehorn unrelated personal trivia into the reply.\n` : ""}
+${additionalContext ? `\nAdditional instructions from the user:\n${additionalContext}\n` : ""}
+
+Reply rules:
+- Strictly under 220 characters.
+- Sound like a real human replying in a conversation — never generic ("Great point!", "Love this!", "So true!").
+- At most 1 emoji (or none). No hashtags.
+- Do not repeat or summarize the original post.
+
+Posts to evaluate and reply to:
+${postsList}
+
+Return ONLY valid JSON with a "replies" array containing one object per input post.
+`;
+
+  const response = await client.models.generateContent({
+    model: "gemini-2.5-flash",
+    contents: prompt,
+    config: {
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          replies: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                tweet_id: { type: Type.STRING },
+                safe: { type: Type.BOOLEAN },
+                skip_reason: { type: Type.STRING },
+                reply_content: { type: Type.STRING },
+              },
+              required: ["tweet_id", "safe", "reply_content"],
+            },
+          },
+        },
+        required: ["replies"],
+      },
+      temperature: 0.8,
+    },
+  });
+
+  const data = JSON.parse(response.text ?? "{}");
+  return (data.replies ?? []) as GeneratedReplyResult[];
+}

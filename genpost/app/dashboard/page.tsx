@@ -22,7 +22,12 @@ interface Post {
   x_post_id: string | null;
   error_message: string | null;
   created_at: string;
-  metadata?: { topic?: string; type?: string };
+  metadata?: {
+    topic?: string;
+    type?: string;
+    is_reply?: boolean;
+    reply_to?: { tweet_id: string; author_username: string; text?: string };
+  };
   media?: MediaItem[];
 }
 
@@ -462,6 +467,16 @@ export default function DashboardPage() {
             <div className="min-w-0 flex-1">
               <div className="mb-2 flex flex-wrap items-center gap-3 text-xs">
                 <StatusBadge status={post.status} />
+                {post.metadata?.reply_to && (
+                  <a
+                    href={`https://x.com/${post.metadata.reply_to.author_username}/status/${post.metadata.reply_to.tweet_id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary hover:underline"
+                  >
+                    Replying to @{post.metadata.reply_to.author_username}
+                  </a>
+                )}
                 {post.metadata?.topic && <span className="rounded-full border bg-background px-2 py-0.5 text-muted-foreground">{post.metadata.topic}</span>}
                 {post.metadata?.type && <span className="text-muted-foreground capitalize">{post.metadata.type.replace("_", " ")}</span>}
                 {post.scheduled_time && post.status !== "posted" && (
