@@ -60,7 +60,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const targetCount = Math.min(20, Math.max(1, Number(count) || 5));
+    const targetCount = Math.min(REPLY_RULES.MAX_POSTS_READ_PER_CLICK, Math.max(1, Number(count) || 5));
 
     // Check remaining quota
     const used = userProfile.posts_used_this_cycle ?? 0;
@@ -104,14 +104,12 @@ export async function POST(request: Request) {
       }
     }
 
-    // Fetch recent candidate tweets from X (paginates up to 400 tweets to find high-engagement posts)
+    // Fetch recent candidate tweets from X (strictly capped at 15 posts read per click)
     const accessToken = await getValidXToken(userId);
     const candidates = await searchRecentCandidateTweets({
       accessToken,
       topics: cleanTopics,
       keywords: cleanKeywords,
-      targetEligible: targetCount,
-      maxPages: 4,
     });
 
     // Apply all hardcoded rules + per-author 24h cap across the batch
@@ -143,8 +141,7 @@ export async function POST(request: Request) {
         scanned: candidates.length,
         eligible: 0,
         generated: 0,
-        message:
-          "No posts matched all reply rules (≤16h old, ≥1,000 impressions, ≥30 likes, ≤350 comments, safe non-ad original posts). Try broader topics or keywords.",
+        message: `No eligible posts were found in ${candidates.length} ${candidates.length === 1 ? "search" : "searches"}. Try different keywords or topics.`,
       });
     }
 
@@ -227,6 +224,11 @@ export async function POST(request: Request) {
       eligible: eligibleCandidates.length,
       generated: insertedPosts.length,
       amnesiaUsed,
+      ...(insertedPosts.length === 0
+        ? {
+            message: `No eligible posts were found in ${candidates.length} ${candidates.length === 1 ? "search" : "searches"}. Try different keywords or topics.`,
+          }
+        : {}),
     });
   } catch (err: unknown) {
     console.error("POST /api/replies/generate error:", err);

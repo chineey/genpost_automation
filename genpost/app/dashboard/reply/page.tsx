@@ -564,6 +564,7 @@ export default function ReplyPage() {
           Built-in reply filters (always enforced)
         </p>
         <ul className="grid gap-1 sm:grid-cols-2">
+          <li>• Reads at most 15 posts per click</li>
           <li>• At most 16 hours old</li>
           <li>• At least 1,000 impressions &amp; 30 likes</li>
           <li>• At most 350 comments</li>
@@ -676,14 +677,14 @@ export default function ReplyPage() {
           <input
             type="range"
             min={1}
-            max={20}
+            max={15}
             value={count}
             onChange={(e) => setCount(+e.target.value)}
             className="w-full accent-primary"
           />
           <div className="flex justify-between text-xs text-muted-foreground">
             <span>1</span>
-            <span>20</span>
+            <span>15</span>
           </div>
         </Step>
 

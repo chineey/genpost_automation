@@ -14,6 +14,7 @@ export const REPLY_RULES = {
   MIN_LIKES: 30,
   MAX_COMMENTS: 350,
   MAX_REPLIES_PER_ACCOUNT_24H: 3,
+  MAX_POSTS_READ_PER_CLICK: 15,
 } as const;
 
 export interface CandidateXTweet {
@@ -156,17 +157,14 @@ function expandSearchTerms(topics: string[], keywords: string[]): string[] {
 
 /**
  * Fetches recent candidate posts from X API v2 matching the user's topics/keywords.
- * Paginates up to `maxPages` pages (100 tweets/page) until enough high-engagement
- * candidates are found.
+ * Strictly capped at REPLY_RULES.MAX_POSTS_READ_PER_CLICK (15 posts) per click.
  */
 export async function searchRecentCandidateTweets(params: {
   accessToken: string;
   topics: string[];
   keywords: string[];
-  targetEligible?: number;
-  maxPages?: number;
 }): Promise<CandidateXTweet[]> {
-  const { accessToken, topics, keywords, targetEligible = 10, maxPages = 4 } = params;
+  const { accessToken, topics, keywords } = params;
 
   const terms = expandSearchTerms(topics, keywords);
   if (terms.length === 0) return [];
@@ -178,79 +176,53 @@ export async function searchRecentCandidateTweets(params: {
     Date.now() - REPLY_RULES.MAX_AGE_HOURS * 60 * 60 * 1000
   ).toISOString();
 
-  const allTweets: CandidateXTweet[] = [];
-  let nextToken: string | undefined;
-  let highEngagementCount = 0;
+  const searchParams = new URLSearchParams({
+    query: queryStr,
+    max_results: String(REPLY_RULES.MAX_POSTS_READ_PER_CLICK),
+    start_time: startTime,
+    sort_order: "relevancy",
+    "tweet.fields":
+      "created_at,public_metrics,referenced_tweets,possibly_sensitive,author_id,in_reply_to_user_id",
+    expansions: "author_id",
+    "user.fields": "username,name,profile_image_url",
+  });
 
-  for (let page = 0; page < maxPages; page++) {
-    const searchParams = new URLSearchParams({
-      query: queryStr,
-      max_results: "100",
-      start_time: startTime,
-      sort_order: "relevancy",
-      "tweet.fields":
-        "created_at,public_metrics,referenced_tweets,possibly_sensitive,author_id,in_reply_to_user_id",
-      expansions: "author_id",
-      "user.fields": "username,name,profile_image_url",
-    });
-    if (nextToken) {
-      searchParams.set("next_token", nextToken);
+  const res = await fetch(
+    `https://api.x.com/2/tweets/search/recent?${searchParams.toString()}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
     }
+  );
 
-    const res = await fetch(
-      `https://api.x.com/2/tweets/search/recent?${searchParams.toString()}`,
-      {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      }
-    );
-
-    if (!res.ok) {
-      // If a subsequent page fails (e.g. rate limit), return what we already collected
-      if (allTweets.length > 0) break;
-      const errText = await res.text();
-      throw new Error(`X Search API ${res.status}: ${errText}`);
-    }
-
-    const json = await res.json();
-    const rawTweets: any[] = json?.data ?? [];
-    const rawUsers: any[] = json?.includes?.users ?? [];
-    const userById = new Map<string, any>(rawUsers.map((u) => [u.id, u]));
-
-    for (const t of rawTweets) {
-      const author = userById.get(t.author_id);
-      const pm = t.public_metrics ?? {};
-      const mapped: CandidateXTweet = {
-        id: t.id,
-        text: t.text ?? "",
-        created_at: t.created_at ?? "",
-        author_id: t.author_id ?? "",
-        author_username: author?.username ?? "unknown",
-        author_name: author?.name ?? author?.username ?? "Unknown",
-        author_profile_image_url: author?.profile_image_url,
-        impressions: pm.impression_count ?? 0,
-        likes: pm.like_count ?? 0,
-        replies: pm.reply_count ?? 0,
-        retweets: pm.retweet_count ?? 0,
-        possibly_sensitive: t.possibly_sensitive ?? false,
-        referenced_tweets: t.referenced_tweets,
-        in_reply_to_user_id: t.in_reply_to_user_id,
-        promoted_metrics: t.promoted_metrics,
-      };
-      allTweets.push(mapped);
-      if (
-        mapped.impressions >= REPLY_RULES.MIN_IMPRESSIONS &&
-        mapped.likes >= REPLY_RULES.MIN_LIKES &&
-        mapped.replies <= REPLY_RULES.MAX_COMMENTS
-      ) {
-        highEngagementCount++;
-      }
-    }
-
-    nextToken = json?.meta?.next_token;
-    if (!nextToken || highEngagementCount >= targetEligible * 2) {
-      break;
-    }
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`X Search API ${res.status}: ${errText}`);
   }
 
-  return allTweets;
+  const json = await res.json();
+  const rawTweets: any[] = (json?.data ?? []).slice(0, REPLY_RULES.MAX_POSTS_READ_PER_CLICK);
+  const rawUsers: any[] = json?.includes?.users ?? [];
+  const userById = new Map<string, any>(rawUsers.map((u) => [u.id, u]));
+
+  return rawTweets.map((t) => {
+    const author = userById.get(t.author_id);
+    const pm = t.public_metrics ?? {};
+    return {
+      id: t.id,
+      text: t.text ?? "",
+      created_at: t.created_at ?? "",
+      author_id: t.author_id ?? "",
+      author_username: author?.username ?? "unknown",
+      author_name: author?.name ?? author?.username ?? "Unknown",
+      author_profile_image_url: author?.profile_image_url,
+      impressions: pm.impression_count ?? 0,
+      likes: pm.like_count ?? 0,
+      replies: pm.reply_count ?? 0,
+      retweets: pm.retweet_count ?? 0,
+      possibly_sensitive: t.possibly_sensitive ?? false,
+      referenced_tweets: t.referenced_tweets,
+      in_reply_to_user_id: t.in_reply_to_user_id,
+      promoted_metrics: t.promoted_metrics,
+    };
+  });
 }
