@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Brain,
@@ -427,6 +427,7 @@ export default function ReplyPage() {
   const [infoMessage, setInfoMessage] = useState("");
   const [stats, setStats] = useState<{ scanned: number; eligible: number } | null>(null);
   const [drafts, setDrafts] = useState<ReplyDraft[]>([]);
+  const resultsRef = useRef<HTMLElement | null>(null);
 
   const [amnesiaStatus, setAmnesiaStatus] = useState<{
     loading: boolean;
@@ -466,8 +467,28 @@ export default function ReplyPage() {
   }
 
   async function handleRunReply() {
-    if (selectedTopics.length === 0 && keywords.length === 0) {
-      setError("Select at least one topic or add a keyword.");
+    const pendingTopic = customTopic.trim();
+    const pendingKeyword = keywordInput.trim();
+    const finalTopics =
+      pendingTopic && !selectedTopics.includes(pendingTopic)
+        ? [...selectedTopics, pendingTopic]
+        : selectedTopics;
+    const finalKeywords =
+      pendingKeyword && !keywords.includes(pendingKeyword)
+        ? [...keywords, pendingKeyword]
+        : keywords;
+
+    if (pendingTopic) {
+      setSelectedTopics(finalTopics);
+      setCustomTopic("");
+    }
+    if (pendingKeyword) {
+      setKeywords(finalKeywords);
+      setKeywordInput("");
+    }
+
+    if (finalTopics.length === 0 && finalKeywords.length === 0) {
+      setError("Add a keyword, select a topic, or use both.");
       return;
     }
 
@@ -481,8 +502,8 @@ export default function ReplyPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          topics: selectedTopics,
-          keywords,
+          topics: finalTopics,
+          keywords: finalKeywords,
           count,
           additionalContext,
         }),
@@ -499,6 +520,9 @@ export default function ReplyPage() {
       if (data.message) {
         setInfoMessage(data.message);
       }
+      setTimeout(() => {
+        resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 100);
     } catch {
       setError("Network error. Please check your connection.");
     } finally {
@@ -550,7 +574,16 @@ export default function ReplyPage() {
       </div>
 
       <div className="mt-6 space-y-4">
-        <Step n={1} title="Topics" hint="Choose topics you want to find and reply to on X.">
+        <Step
+          n={1}
+          title={
+            <>
+              Topics{" "}
+              <span className="text-sm font-normal text-muted-foreground">optional</span>
+            </>
+          }
+          hint="Pick topics, or skip and use keywords below (or use both)."
+        >
           <div className="flex flex-wrap gap-2">
             {SUGGESTED_TOPICS.map((t) => (
               <button
@@ -589,7 +622,16 @@ export default function ReplyPage() {
           </div>
         </Step>
 
-        <Step n={2} title="Keywords" hint="Optional specific words or phrases to search for on X.">
+        <Step
+          n={2}
+          title={
+            <>
+              Keywords{" "}
+              <span className="text-sm font-normal text-muted-foreground">optional</span>
+            </>
+          }
+          hint="Add specific words or phrases to search on X. Use keywords alone, topics alone, or both."
+        >
           <div className="flex flex-wrap gap-2">
             {keywords.map((k) => (
               <span key={k} className="chip chip-on cursor-default">
@@ -691,7 +733,7 @@ export default function ReplyPage() {
 
       {/* Preview results */}
       {(stats || infoMessage || drafts.length > 0) && (
-        <section className="mt-10 space-y-4">
+        <section ref={resultsRef} className="mt-10 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xl font-bold">Reply previews</h2>
             {stats && (

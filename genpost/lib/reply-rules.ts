@@ -137,77 +137,120 @@ export function isTweetEligibleForReply(
 }
 
 /**
+ * Splits compound topic labels like "JavaScript / TypeScript" or "AI & Machine Learning"
+ * into clean individual search terms so X search matches real posts.
+ */
+function expandSearchTerms(topics: string[], keywords: string[]): string[] {
+  const expanded: string[] = [];
+  for (const raw of [...topics, ...keywords]) {
+    const parts = raw.split(/\s*(?:\/|&|,)\s*/);
+    for (const part of parts) {
+      const cleaned = part.replace(/"/g, "").trim();
+      if (cleaned && !expanded.includes(cleaned)) {
+        expanded.push(cleaned);
+      }
+    }
+  }
+  return expanded.slice(0, 12);
+}
+
+/**
  * Fetches recent candidate posts from X API v2 matching the user's topics/keywords.
+ * Paginates up to `maxPages` pages (100 tweets/page) until enough high-engagement
+ * candidates are found.
  */
 export async function searchRecentCandidateTweets(params: {
   accessToken: string;
   topics: string[];
   keywords: string[];
-  maxResults?: number;
+  targetEligible?: number;
+  maxPages?: number;
 }): Promise<CandidateXTweet[]> {
-  const { accessToken, topics, keywords, maxResults = 50 } = params;
+  const { accessToken, topics, keywords, targetEligible = 10, maxPages = 4 } = params;
 
-  const terms = [...topics, ...keywords]
-    .map((t) => t.trim())
-    .filter(Boolean)
-    .slice(0, 12);
-
+  const terms = expandSearchTerms(topics, keywords);
   if (terms.length === 0) return [];
 
-  const orClauses = terms.map((term) => (term.includes(" ") ? `"${term.replace(/"/g, "")}"` : term));
+  const orClauses = terms.map((term) => (term.includes(" ") ? `"${term}"` : term));
   const queryStr = `(${orClauses.join(" OR ")}) -is:retweet -is:reply lang:en`;
 
   const startTime = new Date(
     Date.now() - REPLY_RULES.MAX_AGE_HOURS * 60 * 60 * 1000
   ).toISOString();
 
-  const searchParams = new URLSearchParams({
-    query: queryStr,
-    max_results: String(Math.min(100, Math.max(10, maxResults))),
-    start_time: startTime,
-    sort_order: "relevancy",
-    "tweet.fields":
-      "created_at,public_metrics,referenced_tweets,possibly_sensitive,author_id,in_reply_to_user_id",
-    expansions: "author_id",
-    "user.fields": "username,name,profile_image_url",
-  });
+  const allTweets: CandidateXTweet[] = [];
+  let nextToken: string | undefined;
+  let highEngagementCount = 0;
 
-  const res = await fetch(
-    `https://api.x.com/2/tweets/search/recent?${searchParams.toString()}`,
-    {
-      headers: { Authorization: `Bearer ${accessToken}` },
+  for (let page = 0; page < maxPages; page++) {
+    const searchParams = new URLSearchParams({
+      query: queryStr,
+      max_results: "100",
+      start_time: startTime,
+      sort_order: "relevancy",
+      "tweet.fields":
+        "created_at,public_metrics,referenced_tweets,possibly_sensitive,author_id,in_reply_to_user_id",
+      expansions: "author_id",
+      "user.fields": "username,name,profile_image_url",
+    });
+    if (nextToken) {
+      searchParams.set("next_token", nextToken);
     }
-  );
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`X Search API ${res.status}: ${errText}`);
+    const res = await fetch(
+      `https://api.x.com/2/tweets/search/recent?${searchParams.toString()}`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }
+    );
+
+    if (!res.ok) {
+      // If a subsequent page fails (e.g. rate limit), return what we already collected
+      if (allTweets.length > 0) break;
+      const errText = await res.text();
+      throw new Error(`X Search API ${res.status}: ${errText}`);
+    }
+
+    const json = await res.json();
+    const rawTweets: any[] = json?.data ?? [];
+    const rawUsers: any[] = json?.includes?.users ?? [];
+    const userById = new Map<string, any>(rawUsers.map((u) => [u.id, u]));
+
+    for (const t of rawTweets) {
+      const author = userById.get(t.author_id);
+      const pm = t.public_metrics ?? {};
+      const mapped: CandidateXTweet = {
+        id: t.id,
+        text: t.text ?? "",
+        created_at: t.created_at ?? "",
+        author_id: t.author_id ?? "",
+        author_username: author?.username ?? "unknown",
+        author_name: author?.name ?? author?.username ?? "Unknown",
+        author_profile_image_url: author?.profile_image_url,
+        impressions: pm.impression_count ?? 0,
+        likes: pm.like_count ?? 0,
+        replies: pm.reply_count ?? 0,
+        retweets: pm.retweet_count ?? 0,
+        possibly_sensitive: t.possibly_sensitive ?? false,
+        referenced_tweets: t.referenced_tweets,
+        in_reply_to_user_id: t.in_reply_to_user_id,
+        promoted_metrics: t.promoted_metrics,
+      };
+      allTweets.push(mapped);
+      if (
+        mapped.impressions >= REPLY_RULES.MIN_IMPRESSIONS &&
+        mapped.likes >= REPLY_RULES.MIN_LIKES &&
+        mapped.replies <= REPLY_RULES.MAX_COMMENTS
+      ) {
+        highEngagementCount++;
+      }
+    }
+
+    nextToken = json?.meta?.next_token;
+    if (!nextToken || highEngagementCount >= targetEligible * 2) {
+      break;
+    }
   }
 
-  const json = await res.json();
-  const rawTweets: any[] = json?.data ?? [];
-  const rawUsers: any[] = json?.includes?.users ?? [];
-  const userById = new Map<string, any>(rawUsers.map((u) => [u.id, u]));
-
-  return rawTweets.map((t) => {
-    const author = userById.get(t.author_id);
-    const pm = t.public_metrics ?? {};
-    return {
-      id: t.id,
-      text: t.text ?? "",
-      created_at: t.created_at ?? "",
-      author_id: t.author_id ?? "",
-      author_username: author?.username ?? "unknown",
-      author_name: author?.name ?? author?.username ?? "Unknown",
-      author_profile_image_url: author?.profile_image_url,
-      impressions: pm.impression_count ?? 0,
-      likes: pm.like_count ?? 0,
-      replies: pm.reply_count ?? 0,
-      retweets: pm.retweet_count ?? 0,
-      possibly_sensitive: t.possibly_sensitive ?? false,
-      referenced_tweets: t.referenced_tweets,
-      in_reply_to_user_id: t.in_reply_to_user_id,
-      promoted_metrics: t.promoted_metrics,
-    };
-  });
+  return allTweets;
 }

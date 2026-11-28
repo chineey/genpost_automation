@@ -104,13 +104,14 @@ export async function POST(request: Request) {
       }
     }
 
-    // Fetch recent candidate tweets from X
+    // Fetch recent candidate tweets from X (paginates up to 400 tweets to find high-engagement posts)
     const accessToken = await getValidXToken(userId);
     const candidates = await searchRecentCandidateTweets({
       accessToken,
       topics: cleanTopics,
       keywords: cleanKeywords,
-      maxResults: 100,
+      targetEligible: targetCount,
+      maxPages: 4,
     });
 
     // Apply all hardcoded rules + per-author 24h cap across the batch
