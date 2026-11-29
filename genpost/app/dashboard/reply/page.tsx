@@ -3,17 +3,17 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Brain,
-  CalendarClock,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   Eye,
   Heart,
-  ImagePlus,
   Loader2,
   MessageCircle,
   MessageSquareReply,
   Plus,
-  Send,
+  Save,
   ShieldCheck,
   Trash2,
   TriangleAlert,
@@ -109,88 +109,57 @@ function ReplyPreviewCard({
   onRemoved: (id: string) => void;
 }) {
   const [content, setContent] = useState(draft.content);
-  const [scheduledTime, setScheduledTime] = useState(
-    draft.scheduled_time ? new Date(draft.scheduled_time).toISOString().slice(0, 16) : ""
-  );
-  const [media, setMedia] = useState<MediaItem[]>(draft.media ?? []);
-  const [uploading, setUploading] = useState(false);
-  const [busyAction, setBusyAction] = useState<"schedule" | "publish" | "save" | "delete" | null>(null);
+  const [busyAction, setBusyAction] = useState<"open" | "save" | "delete" | null>(null);
+  const [copied, setCopied] = useState(false);
   const [cardError, setCardError] = useState<string | null>(null);
   const [cardNotice, setCardNotice] = useState<string | null>(null);
 
   const target = draft.metadata?.reply_to;
   const isOverLimit = content.length > 280;
-  const hasVideo = media.length > 0 && media[0].type === "video";
   const isPosted = draft.status === "posted";
 
-  async function handleUpload(files: File[]) {
-    setUploading(true);
-    setCardError(null);
+  function buildReplyIntentUrl(): string {
+    const params = new URLSearchParams({ text: content.trim() });
+    if (target?.tweet_id) {
+      params.set("in_reply_to", target.tweet_id);
+    }
+    return `https://x.com/intent/tweet?${params.toString()}`;
+  }
+
+  async function handleCopy() {
     try {
-      const results = await Promise.all(
-        files.map(async (file) => {
-          const formData = new FormData();
-          formData.append("file", file);
-          const res = await fetch("/api/media/upload", { method: "POST", body: formData });
-          if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.error || `Failed to upload ${file.name}`);
-          }
-          return res.json();
-        })
-      );
-
-      const newItems: MediaItem[] = results.map((f, idx) => ({
-        id: f.id,
-        url: f.url,
-        fileKey: f.fileKey,
-        type: f.type,
-        position: media.length + idx,
-      }));
-
-      setMedia((prev) => {
-        const combined = [...prev, ...newItems];
-        const video = combined.find((m) => m.type === "video");
-        return video ? [video] : combined.slice(0, 4);
-      });
-    } catch (err: any) {
-      setCardError(err.message || "Media upload failed.");
-    } finally {
-      setUploading(false);
+      await navigator.clipboard.writeText(content.trim());
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCardError("Could not copy to clipboard.");
     }
   }
 
-  async function handleSchedule() {
+  async function handleSaveDraft() {
     if (!content.trim()) {
       setCardError("Reply cannot be empty.");
       return;
     }
-    if (!scheduledTime) {
-      setCardError("Pick a date and time to schedule this reply.");
-      return;
-    }
-    setBusyAction("schedule");
+    setBusyAction("save");
     setCardError(null);
     setCardNotice(null);
     try {
-      const iso = new Date(scheduledTime).toISOString();
       const res = await fetch("/api/posts", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: draft.id,
           content: content.trim(),
-          scheduled_time: iso,
-          status: "approved",
-          media_ids: media.map((m) => m.id),
+          status: "draft",
         }),
       });
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error ?? "Failed to schedule reply.");
+        throw new Error(data.error ?? "Failed to save draft.");
       }
-      onUpdated(draft.id, { content: content.trim(), scheduled_time: iso, status: "approved", media });
-      setCardNotice(`Scheduled for ${new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`);
+      onUpdated(draft.id, { content: content.trim(), status: "draft" });
+      setCardNotice("Draft saved to your Posts list.");
     } catch (err: any) {
       setCardError(err.message);
     } finally {
@@ -198,37 +167,32 @@ function ReplyPreviewCard({
     }
   }
 
-  async function handlePostNow() {
+  async function handleOpenOnX() {
     if (!content.trim()) {
       setCardError("Reply cannot be empty.");
       return;
     }
-    setBusyAction("publish");
     setCardError(null);
     setCardNotice(null);
+
+    // Open X reply composer immediately on user click so popup blockers don't interfere
+    window.open(buildReplyIntentUrl(), "_blank", "noopener,noreferrer");
+
+    setBusyAction("open");
     try {
-      const res = await fetch("/api/replies/publish", {
-        method: "POST",
+      await fetch("/api/posts", {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: draft.id,
           content: content.trim(),
-          media_ids: media.map((m) => m.id),
+          status: "posted",
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error ?? "Failed to post reply.");
-      }
-      onUpdated(draft.id, {
-        content: content.trim(),
-        status: "posted",
-        x_post_id: data.x_post_id ?? null,
-        media,
-      });
-      setCardNotice("Reply published to X!");
-    } catch (err: any) {
-      setCardError(err.message);
+      onUpdated(draft.id, { content: content.trim(), status: "posted" });
+      setCardNotice("Opened in X composer and marked as replied.");
+    } catch {
+      // Non-blocking — X composer already opened
     } finally {
       setBusyAction(null);
     }
@@ -290,34 +254,10 @@ function ReplyPreviewCard({
         <textarea
           className="field min-h-24"
           value={content}
-          disabled={isPosted || !!busyAction}
+          disabled={!!busyAction}
           onChange={(e) => setContent(e.target.value)}
         />
       </div>
-
-      {/* Media previews */}
-      {media.length > 0 && (
-        <div className={`grid gap-2 ${media.length === 1 ? "grid-cols-1 max-w-xs" : "grid-cols-2 max-w-md"}`}>
-          {media.map((m) => (
-            <div key={m.id} className="relative overflow-hidden rounded-lg border bg-muted">
-              {m.type === "video" ? (
-                <video src={m.url} controls className="max-h-44 w-full object-cover" />
-              ) : (
-                <img src={m.url} alt="Attached media" className="h-32 w-full object-cover" />
-              )}
-              {!isPosted && (
-                <button
-                  onClick={() => setMedia((prev) => prev.filter((item) => item.id !== m.id))}
-                  className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-ink/80 text-ink-foreground hover:bg-ink"
-                  aria-label="Remove media"
-                >
-                  <X className="size-3.5" />
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
 
       {cardError && (
         <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
@@ -332,61 +272,46 @@ function ReplyPreviewCard({
             <CheckCircle2 className="size-3.5" />
             {cardNotice}
           </span>
-          {draft.x_post_id && (
-            <a
-              href={`https://x.com/i/web/status/${draft.x_post_id}`}
-              target="_blank"
-              rel="noopener noreferrer"
+          {isPosted && (
+            <button
+              onClick={() => window.open(buildReplyIntentUrl(), "_blank", "noopener,noreferrer")}
               className="inline-flex items-center gap-1 font-semibold underline"
             >
-              View reply on X <ExternalLink className="size-3" />
-            </a>
+              Open on X again <ExternalLink className="size-3" />
+            </button>
           )}
         </div>
       )}
 
       {/* Action bar */}
-      {!isPosted && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {!hasVideo && media.length < 4 && (
-              <label className={`btn btn-ghost cursor-pointer px-3 py-1.5 text-xs ${uploading ? "pointer-events-none opacity-60" : ""}`}>
-                <input
-                  type="file"
-                  multiple
-                  hidden
-                  accept="image/*,video/*"
-                  disabled={uploading || !!busyAction}
-                  onChange={(e) => {
-                    if (e.target.files?.length) handleUpload(Array.from(e.target.files));
-                    e.target.value = "";
-                  }}
-                />
-                {uploading ? <Loader2 className="size-3.5 animate-spin" /> : <ImagePlus className="size-3.5" />}
-                Add media
-              </label>
-            )}
-            <input
-              type="datetime-local"
-              className="field !w-auto !py-1.5 !text-xs"
-              value={scheduledTime}
-              onChange={(e) => setScheduledTime(e.target.value)}
-            />
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleCopy}
+            disabled={!content.trim()}
+            className="btn btn-ghost px-3 py-1.5 text-xs"
+          >
+            {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+            {copied ? "Copied" : "Copy"}
+          </button>
+          {!isPosted && (
             <button
-              onClick={handleSchedule}
-              disabled={!!busyAction || isOverLimit || !scheduledTime}
+              onClick={handleSaveDraft}
+              disabled={!!busyAction || isOverLimit}
               className="btn btn-ghost px-3 py-1.5 text-xs"
             >
-              {busyAction === "schedule" ? (
+              {busyAction === "save" ? (
                 <Loader2 className="size-3.5 animate-spin" />
               ) : (
-                <CalendarClock className="size-3.5" />
+                <Save className="size-3.5" />
               )}
-              Schedule
+              Save draft
             </button>
-          </div>
+          )}
+        </div>
 
-          <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2">
+          {!isPosted && (
             <button
               onClick={handleDiscard}
               disabled={!!busyAction}
@@ -395,21 +320,21 @@ function ReplyPreviewCard({
             >
               {busyAction === "delete" ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
             </button>
-            <button
-              onClick={handlePostNow}
-              disabled={!!busyAction || isOverLimit || uploading}
-              className="btn btn-loud px-4 py-1.5 text-xs"
-            >
-              {busyAction === "publish" ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Send className="size-3.5" />
-              )}
-              Approve &amp; Post Now
-            </button>
-          </div>
+          )}
+          <button
+            onClick={handleOpenOnX}
+            disabled={!!busyAction || isOverLimit}
+            className="btn btn-loud px-4 py-1.5 text-xs"
+          >
+            {busyAction === "open" ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <ExternalLink className="size-3.5" />
+            )}
+            {isPosted ? "Re-open on X" : "Open & Reply on X"}
+          </button>
         </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -538,7 +463,7 @@ export default function ReplyPage() {
         <div>
           <h1 className="text-3xl font-bold">Reply to posts</h1>
           <p className="text-muted-foreground">
-            Find high-engagement posts on X, preview AI replies, then edit, schedule, or post immediately.
+            Find high-engagement posts on X, edit AI replies in your voice, and open them pre-filled on X in one click.
           </p>
         </div>
         {!amnesiaStatus.loading && (

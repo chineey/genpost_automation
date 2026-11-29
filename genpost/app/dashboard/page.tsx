@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { ExternalLink, Trash2, Pencil, X, Check, Undo2, RotateCcw, Loader2, ImagePlus, Feather, TriangleAlert, CalendarClock } from "lucide-react";
+import { ExternalLink, Trash2, Pencil, X, Check, Undo2, RotateCcw, Loader2, ImagePlus, Feather, TriangleAlert, CalendarClock, Eye, Heart, MessageCircle } from "lucide-react";
 
 type PostStatus = "draft" | "approved" | "posted" | "failed";
 
@@ -26,7 +26,16 @@ interface Post {
     topic?: string;
     type?: string;
     is_reply?: boolean;
-    reply_to?: { tweet_id: string; author_username: string; text?: string };
+    reply_to?: {
+      tweet_id: string;
+      author_username: string;
+      author_name?: string;
+      text?: string;
+      created_at?: string;
+      impressions?: number;
+      likes?: number;
+      replies?: number;
+    };
   };
   media?: MediaItem[];
 }
@@ -207,12 +216,22 @@ function EditPostModal({ post, onClose, onSave }: { post: Post; onClose: () => v
   const charLimit = 280;
   const isOverLimit = content.length > charLimit;
   const hasVideo = attachedMedia.length > 0 && attachedMedia[0].type === "video";
+  const replyTo = post.metadata?.reply_to;
+
+  const formatCompact = (n: number) =>
+    n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${(n / 1_000).toFixed(1)}K` : String(n);
+
+  const formatAge = (iso?: string) => {
+    if (!iso) return "";
+    const mins = Math.max(1, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000));
+    return mins < 60 ? `${mins}m ago` : `${Math.floor(mins / 60)}h ago`;
+  };
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-ink/60 p-4" onClick={onClose}>
       <div className="panel max-h-[90vh] w-full max-w-lg overflow-y-auto p-6" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex justify-between">
-          <h2 className="text-xl font-bold">Edit post</h2>
+          <h2 className="text-xl font-bold">{replyTo ? "Edit reply" : "Edit post"}</h2>
           <button onClick={onClose} aria-label="Close"><X className="size-5" /></button>
         </div>
 
@@ -222,12 +241,55 @@ function EditPostModal({ post, onClose, onSave }: { post: Post; onClose: () => v
           </div>
         )}
 
-        <textarea className="field min-h-36" value={content} onChange={(e) => setContent(e.target.value)} placeholder="What do you want to share?" />
+        {replyTo && (
+          <div className="mb-4 rounded-xl border bg-background p-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-foreground">{replyTo.author_name ?? replyTo.author_username}</span>
+                <span className="text-muted-foreground">@{replyTo.author_username}</span>
+                {replyTo.created_at && (
+                  <span className="text-muted-foreground">· {formatAge(replyTo.created_at)}</span>
+                )}
+              </div>
+              <a
+                href={`https://x.com/${replyTo.author_username}/status/${replyTo.tweet_id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-primary hover:underline"
+              >
+                View post <ExternalLink className="size-3" />
+              </a>
+            </div>
+            {replyTo.text && (
+              <p className="text-sm break-words whitespace-pre-line">{replyTo.text}</p>
+            )}
+            {(replyTo.impressions !== undefined || replyTo.likes !== undefined || replyTo.replies !== undefined) && (
+              <div className="mt-3 flex flex-wrap gap-4 text-xs text-muted-foreground">
+                {replyTo.impressions !== undefined && (
+                  <span className="inline-flex items-center gap-1"><Eye className="size-3.5" /> {formatCompact(replyTo.impressions)} views</span>
+                )}
+                {replyTo.likes !== undefined && (
+                  <span className="inline-flex items-center gap-1"><Heart className="size-3.5" /> {formatCompact(replyTo.likes)} likes</span>
+                )}
+                {replyTo.replies !== undefined && (
+                  <span className="inline-flex items-center gap-1"><MessageCircle className="size-3.5" /> {formatCompact(replyTo.replies)} comments</span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {replyTo && <label className="mb-1.5 block text-xs font-semibold text-foreground">Your reply</label>}
+        <textarea className="field min-h-36" value={content} onChange={(e) => setContent(e.target.value)} placeholder={replyTo ? "Write your reply..." : "What do you want to share?"} />
         <p className={`mt-1 text-right text-xs ${isOverLimit ? "text-destructive" : "text-muted-foreground"}`}>{content.length}/{charLimit}</p>
 
-        <label className="mt-3 block text-sm font-medium">Schedule</label>
-        <input type="datetime-local" className="field mt-1" value={scheduledTime} onChange={(e) => setScheduledTime(e.target.value)} />
-        <p className="mt-1 text-xs text-muted-foreground">Leave empty to keep as a manual draft. Set a time to schedule it.</p>
+        {!replyTo && (
+          <>
+            <label className="mt-3 block text-sm font-medium">Schedule</label>
+            <input type="datetime-local" className="field mt-1" value={scheduledTime} onChange={(e) => setScheduledTime(e.target.value)} />
+            <p className="mt-1 text-xs text-muted-foreground">Leave empty to keep as a manual draft. Set a time to schedule it.</p>
+          </>
+        )}
 
         <label className="mt-4 block text-sm font-medium">
           Media <span className="font-normal text-muted-foreground">(up to 4 images or 1 video)</span>
@@ -509,11 +571,26 @@ export default function DashboardPage() {
             </div>
 
             <div className="flex shrink-0 flex-row flex-wrap items-start gap-1 sm:flex-col sm:items-end">
-              {post.status === "draft" && (
+              {post.status === "draft" && post.metadata?.reply_to ? (
+                <button
+                  onClick={async () => {
+                    const url = `https://x.com/intent/tweet?${new URLSearchParams({
+                      in_reply_to: post.metadata!.reply_to!.tweet_id,
+                      text: post.content,
+                    }).toString()}`;
+                    window.open(url, "_blank", "noopener,noreferrer");
+                    await updateStatus(post.id, "posted");
+                  }}
+                  disabled={updatingId === post.id}
+                  className="btn btn-loud px-3 py-1.5 text-xs"
+                >
+                  <ExternalLink className="size-3" />Reply on X
+                </button>
+              ) : post.status === "draft" ? (
                 <button onClick={() => updateStatus(post.id, "approved")} disabled={updatingId === post.id} className="btn btn-loud px-3 py-1.5 text-xs">
                   {updatingId === post.id ? <Loader2 className="size-3 animate-spin" /> : <><Check className="size-3" />Approve</>}
                 </button>
-              )}
+              ) : null}
               {post.status === "approved" && (
                 <button onClick={() => updateStatus(post.id, "draft")} className="btn btn-ghost px-3 py-1.5 text-xs"><Undo2 className="size-3" />Unschedule</button>
               )}
