@@ -2,16 +2,17 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
-import { CalendarClock, Feather, Brain, Image as ImageIcon, ShieldCheck, BarChart3, Check } from "lucide-react";
+import { CalendarClock, Feather, Brain, Image as ImageIcon, ShieldCheck, BarChart3, Check, MessageSquareReply } from "lucide-react";
 import type { Currency } from "@/lib/geo";
 import { PublicNav, PublicFooter } from "@/components/PublicNav";
 
 const FEATURES = [
   { i: Feather, t: "AI draft generation", d: "Pick topics and formats, get 5–50 ready-to-post drafts in seconds, powered by Gemini." },
-  { i: Brain, t: "Amnesia voice memory", d: "Your tone, opinions and phrases — remembered across every batch." },
+  { i: MessageSquareReply, t: "Smart reply & impression farming", d: "Find fresh, high-engagement posts in your niche (1K+ views, 30+ likes, low clutter) and draft sharp replies in one click." },
+  { i: Brain, t: "Amnesia voice memory", d: "Your tone, opinions and phrases — remembered across every post and reply." },
   { i: CalendarClock, t: "Set-and-forget scheduling", d: "Approve, pick a time, and GenPost posts to X for you, even while you sleep." },
   { i: ImageIcon, t: "Media ready", d: "Attach up to 4 images or a single video to any post." },
-  { i: BarChart3, t: "Clear quotas", d: "Always see what's posted, failed and queued, and how many post & reply credits you have left." },
+  { i: BarChart3, t: "Clear credits", d: "Always see what's posted, failed and queued, and how many post & reply credits you have left." },
   { i: ShieldCheck, t: "Secure X link", d: "OAuth 2.0 with encrypted tokens (AES-256-GCM). We never see your password." },
 ];
 
@@ -43,13 +44,13 @@ export default function LandingPage() {
         <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-6 py-20 md:grid-cols-2 md:py-28">
           <div>
             <span className="chip mb-6 cursor-default"><span className="size-2 rounded-full bg-primary" /> Now with Amnesia voice memory</span>
-            <h1 className="text-5xl font-extrabold leading-[1.02] md:text-6xl">Post every day.<br /><span className="text-primary">Write once a week.</span></h1>
-            <p className="mt-6 max-w-md text-lg text-muted-foreground">GenPost drafts posts in your voice, lets you approve them in a click, and publishes them to X on schedule.</p>
+            <h1 className="text-5xl font-extrabold leading-[1.02] md:text-6xl">Post &amp; reply daily.<br /><span className="text-primary">Grow on X faster.</span></h1>
+            <p className="mt-6 max-w-md text-lg text-muted-foreground">GenPost drafts and schedules posts in your voice — and finds high-performing posts in your niche so you can farm impressions with smart, on-voice replies.</p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href={session ? "/dashboard" : "/signup"} className="btn btn-loud px-6 py-3">{session ? "Go to dashboard" : "Start free"}</Link>
               <a href="#pricing" className="btn btn-ghost px-6 py-3">See pricing</a>
             </div>
-            <p className="mt-4 text-xs text-muted-foreground">No credit card required · 10 free posts · Pay once, use till exhausted</p>
+            <p className="mt-4 text-xs text-muted-foreground">No credit card required · 10 free posts &amp; 3 reply clicks · Pay once, use till exhausted</p>
           </div>
           <div className="panel rotate-1 p-5 shadow-xl">
             <div className="mb-4 flex items-center justify-between text-sm"><span className="font-semibold">This week</span><span className="text-muted-foreground">12 / 100 used</span></div>
@@ -64,7 +65,7 @@ export default function LandingPage() {
       </section>
 
       <section id="features" className="mx-auto max-w-6xl px-6 py-20">
-        <h2 className="max-w-lg text-4xl font-bold">Everything between an idea and a published post.</h2>
+        <h2 className="max-w-xl text-4xl font-bold">Everything you need to post consistently and grow through high-impact replies.</h2>
         <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map(({ i: I, t, d }) => (
             <div key={t} className="panel p-6">

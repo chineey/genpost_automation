@@ -20,7 +20,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="flex min-h-screen flex-col md:flex-row">
       <aside className="flex shrink-0 flex-col gap-4 bg-sidebar p-4 text-sidebar-foreground md:sticky md:top-0 md:h-screen md:w-60 md:gap-6 md:p-5">
         <div className="flex items-center justify-between">
-          <Logo invert href="/dashboard" />
+          <Logo invert href="/" />
           <button onClick={() => signOut({ callbackUrl: "/login" })} className="flex items-center gap-2 text-sm hover:text-sidebar-accent-foreground md:hidden" aria-label="Log out">
             <LogOut className="size-4" />
           </button>

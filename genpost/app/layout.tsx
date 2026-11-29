@@ -4,23 +4,23 @@ import { Providers } from "./providers";
 
 export const metadata: Metadata = {
   title: {
-    default: "Genpost — AI-Powered X Post Scheduler",
+    default: "Genpost — AI X Post Scheduler & Reply Growth Engine",
     template: "%s | Genpost",
   },
   description:
-    "Generate, schedule, and auto-publish high-engagement X posts with AI. Genpost turns your ideas into a consistent posting machine.",
-  keywords: ["X scheduler", "Twitter scheduler", "AI post generator", "social media automation", "X automation"],
+    "Generate and schedule X posts in your voice, plus discover high-engagement posts in your niche to reply and grow impressions.",
+  keywords: ["X scheduler", "Twitter scheduler", "AI post generator", "X reply generator", "impression farming", "social media automation", "X automation"],
   authors: [{ name: "Genpost" }],
   openGraph: {
-    title: "Genpost — AI-Powered X Post Scheduler",
-    description: "Generate, schedule, and auto-publish high-engagement X posts with AI.",
+    title: "Genpost — AI X Post Scheduler & Reply Growth Engine",
+    description: "Generate and schedule X posts in your voice, plus find high-engagement posts to reply and grow impressions.",
     type: "website",
     locale: "en_US",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Genpost — AI-Powered X Post Scheduler",
-    description: "Generate, schedule, and auto-publish high-engagement X posts with AI.",
+    title: "Genpost — AI X Post Scheduler & Reply Growth Engine",
+    description: "Generate and schedule X posts in your voice, plus find high-engagement posts to reply and grow impressions.",
   },
 };
 
