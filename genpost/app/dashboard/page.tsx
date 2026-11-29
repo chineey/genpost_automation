@@ -549,7 +549,7 @@ export default function DashboardPage() {
 
               {post.media && post.media.length > 0 && <div className="max-w-md"><MediaGrid media={post.media} /></div>}
 
-              {post.status === "draft" && (
+              {post.status === "draft" && !post.metadata?.reply_to && !post.metadata?.is_reply && (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <span className="text-xs text-muted-foreground">Schedule:</span>
                   <input
