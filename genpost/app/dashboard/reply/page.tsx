@@ -360,6 +360,12 @@ export default function ReplyPage() {
     email?: string | null;
   }>({ loading: true, connected: false });
 
+  const [replyUsage, setReplyUsage] = useState<{
+    plan: string;
+    used: number;
+    quota: number;
+  } | null>(null);
+
   useEffect(() => {
     fetch("/api/amnesia/connect")
       .then((r) => r.json())
@@ -367,6 +373,19 @@ export default function ReplyPage() {
         setAmnesiaStatus({ loading: false, connected: !!data.connected, email: data.email ?? null })
       )
       .catch(() => setAmnesiaStatus({ loading: false, connected: false }));
+
+    fetch("/api/replies/generate")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && typeof data.replyClicksQuota === "number") {
+          setReplyUsage({
+            plan: data.plan ?? "free",
+            used: data.replyClicksUsed ?? 0,
+            quota: data.replyClicksQuota,
+          });
+        }
+      })
+      .catch(() => {});
   }, []);
 
   function toggleTopic(topic: string) {
@@ -436,8 +455,27 @@ export default function ReplyPage() {
       const data = await res.json();
 
       if (!res.ok) {
-        setError(data.error === "quota_exceeded" ? data.message : (data.error ?? "Failed to find posts."));
+        if (typeof data.replyClicksUsed === "number" && typeof data.replyClicksQuota === "number") {
+          setReplyUsage((prev) => ({
+            plan: prev?.plan ?? "free",
+            used: data.replyClicksUsed,
+            quota: data.replyClicksQuota,
+          }));
+        }
+        setError(
+          data.error === "quota_exceeded" || data.error === "reply_quota_exceeded"
+            ? data.message
+            : (data.error ?? "Failed to find posts.")
+        );
         return;
+      }
+
+      if (typeof data.replyClicksUsed === "number" && typeof data.replyClicksQuota === "number") {
+        setReplyUsage((prev) => ({
+          plan: prev?.plan ?? "free",
+          used: data.replyClicksUsed,
+          quota: data.replyClicksQuota,
+        }));
       }
 
       setStats({ scanned: data.scanned ?? 0, eligible: data.eligible ?? 0 });
@@ -484,12 +522,24 @@ export default function ReplyPage() {
 
       {/* Built-in eligibility rules summary */}
       <div className="mt-6 rounded-xl border bg-muted/40 p-4 text-xs text-muted-foreground">
-        <p className="mb-1.5 flex items-center gap-1.5 font-semibold text-foreground">
-          <ShieldCheck className="size-4 text-primary" />
-          Built-in reply filters (always enforced)
-        </p>
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-1.5 font-semibold text-foreground">
+            <ShieldCheck className="size-4 text-primary" />
+            Built-in reply filters (always enforced)
+          </p>
+          {replyUsage && (
+            <span className="font-medium text-foreground">
+              Reply clicks used: <b>{replyUsage.used} / {replyUsage.quota}</b>{" "}
+              <span className="capitalize text-muted-foreground">({replyUsage.plan})</span>
+              {replyUsage.used >= replyUsage.quota && (
+                <> · <Link href="/dashboard/settings" className="text-primary underline">Upgrade</Link></>
+              )}
+            </span>
+          )}
+        </div>
         <ul className="grid gap-1 sm:grid-cols-2">
           <li>• Reads at most 15 posts per click</li>
+          <li>• Plan limits: Starter 10 · Growth 20 · Agency 60 clicks</li>
           <li>• At most 16 hours old</li>
           <li>• At least 1,000 impressions &amp; 30 likes</li>
           <li>• At most 350 comments</li>

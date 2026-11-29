@@ -11,10 +11,10 @@ function verifyPaystackSignature(body: string, signature: string): boolean {
   return hash === signature;
 }
 
-const PLAN_MAP: Record<string, { plan: string; quota: number }> = {
-  starter: { plan: "starter", quota: 30 },
-  growth: { plan: "growth", quota: 100 },
-  agency: { plan: "agency", quota: 300 },
+const PLAN_MAP: Record<string, { plan: string; posts: number; replyClicks: number }> = {
+  starter: { plan: "starter", posts: 30, replyClicks: 10 },
+  growth: { plan: "growth", posts: 100, replyClicks: 20 },
+  agency: { plan: "agency", posts: 300, replyClicks: 60 },
 };
 
 export async function POST(request: Request) {
@@ -27,33 +27,43 @@ export async function POST(request: Request) {
 
   const event = JSON.parse(body);
 
-  if (event.event === "subscription.create" || event.event === "charge.success") {
+  // Pay-as-you-go credit top-up: add purchased posts & reply clicks onto the user's existing balance
+  if (event.event === "charge.success") {
     const data = event.data;
-    // metadata.user_id and metadata.plan_key must be set when creating the subscription
     const userId = data.metadata?.user_id;
     const planKey = data.metadata?.plan_key;
 
     if (userId && planKey && PLAN_MAP[planKey]) {
-      const { plan, quota } = PLAN_MAP[planKey];
-      await query(
-        `UPDATE public.users 
-         SET plan = $1, monthly_post_quota = $2, paystack_customer_code = $3, paystack_subscription_code = $4 
-         WHERE id = $5`,
-        [plan, quota, data.customer?.customer_code, data.subscription_code, userId]
-      );
-    }
-  }
-
-  if (event.event === "subscription.disable" || event.event === "subscription.expiry_update") {
-    const data = event.data;
-    const subCode = data.subscription_code;
-    if (subCode) {
-      await query(
-        `UPDATE public.users 
-         SET plan = $1, monthly_post_quota = $2, paystack_subscription_code = $3 
-         WHERE paystack_subscription_code = $4`,
-        ["free", 10, null, subCode]
-      );
+      const { plan, posts, replyClicks } = PLAN_MAP[planKey];
+      try {
+        await query(
+          `UPDATE public.users
+           SET
+             plan = $1,
+             monthly_post_quota = COALESCE(monthly_post_quota, 0) + $2,
+             reply_clicks_quota = COALESCE(reply_clicks_quota, 3) + $3,
+             paystack_customer_code = COALESCE($4, paystack_customer_code)
+           WHERE id = $5`,
+          [plan, posts, replyClicks, data.customer?.customer_code ?? null, userId]
+        );
+      } catch (err: any) {
+        if (String(err?.message || "").includes("reply_clicks_quota")) {
+          await query("ALTER TABLE public.users ADD COLUMN IF NOT EXISTS reply_clicks_quota int not null default 3");
+          await query("ALTER TABLE public.users ADD COLUMN IF NOT EXISTS reply_clicks_used_this_cycle int not null default 0");
+          await query(
+            `UPDATE public.users
+             SET
+               plan = $1,
+               monthly_post_quota = COALESCE(monthly_post_quota, 0) + $2,
+               reply_clicks_quota = COALESCE(reply_clicks_quota, 3) + $3,
+               paystack_customer_code = COALESCE($4, paystack_customer_code)
+             WHERE id = $5`,
+            [plan, posts, replyClicks, data.customer?.customer_code ?? null, userId]
+          );
+        } else {
+          throw err;
+        }
+      }
     }
   }
 

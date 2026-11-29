@@ -15,7 +15,18 @@ export const REPLY_RULES = {
   MAX_COMMENTS: 350,
   MAX_REPLIES_PER_ACCOUNT_24H: 3,
   MAX_POSTS_READ_PER_CLICK: 15,
+  CLICKS_PER_PLAN: {
+    free: 3,
+    starter: 10,
+    growth: 20,
+    agency: 60,
+  },
 } as const;
+
+export function getReplyClickQuotaForPlan(plan?: string | null): number {
+  const key = (plan ?? "free").toLowerCase() as keyof typeof REPLY_RULES.CLICKS_PER_PLAN;
+  return REPLY_RULES.CLICKS_PER_PLAN[key] ?? REPLY_RULES.CLICKS_PER_PLAN.free;
+}
 
 export interface CandidateXTweet {
   id: string;
@@ -158,6 +169,8 @@ function expandSearchTerms(topics: string[], keywords: string[]): string[] {
 /**
  * Fetches recent candidate posts from X API v2 matching the user's topics/keywords.
  * Strictly capped at REPLY_RULES.MAX_POSTS_READ_PER_CLICK (15 posts) per click.
+ * Intentionally omits `expansions=author_id` so we do NOT pay $0.01/user for all 15 posts —
+ * user details are fetched separately via `fetchUsersByIds` only for posts that pass the rules.
  */
 export async function searchRecentCandidateTweets(params: {
   accessToken: string;
@@ -183,8 +196,6 @@ export async function searchRecentCandidateTweets(params: {
     sort_order: "relevancy",
     "tweet.fields":
       "created_at,public_metrics,referenced_tweets,possibly_sensitive,author_id,in_reply_to_user_id",
-    expansions: "author_id",
-    "user.fields": "username,name,profile_image_url",
   });
 
   const res = await fetch(
@@ -201,20 +212,17 @@ export async function searchRecentCandidateTweets(params: {
 
   const json = await res.json();
   const rawTweets: any[] = (json?.data ?? []).slice(0, REPLY_RULES.MAX_POSTS_READ_PER_CLICK);
-  const rawUsers: any[] = json?.includes?.users ?? [];
-  const userById = new Map<string, any>(rawUsers.map((u) => [u.id, u]));
 
   return rawTweets.map((t) => {
-    const author = userById.get(t.author_id);
     const pm = t.public_metrics ?? {};
     return {
       id: t.id,
       text: t.text ?? "",
       created_at: t.created_at ?? "",
       author_id: t.author_id ?? "",
-      author_username: author?.username ?? "unknown",
-      author_name: author?.name ?? author?.username ?? "Unknown",
-      author_profile_image_url: author?.profile_image_url,
+      author_username: "unknown",
+      author_name: "Unknown",
+      author_profile_image_url: undefined,
       impressions: pm.impression_count ?? 0,
       likes: pm.like_count ?? 0,
       replies: pm.reply_count ?? 0,
@@ -225,4 +233,42 @@ export async function searchRecentCandidateTweets(params: {
       promoted_metrics: t.promoted_metrics,
     };
   });
+}
+
+/**
+ * Fetches user profiles ONLY for the unique author_ids of posts that passed the rules.
+ */
+export async function fetchUsersByIds(
+  accessToken: string,
+  authorIds: string[]
+): Promise<Map<string, { username: string; name: string; profile_image_url?: string }>> {
+  const uniqueIds = [...new Set(authorIds.filter(Boolean))].slice(0, 100);
+  const map = new Map<string, { username: string; name: string; profile_image_url?: string }>();
+  if (uniqueIds.length === 0) return map;
+
+  const params = new URLSearchParams({
+    ids: uniqueIds.join(","),
+    "user.fields": "username,name,profile_image_url",
+  });
+
+  const res = await fetch(`https://api.x.com/2/users?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+
+  if (!res.ok) {
+    console.warn(`X Users lookup failed (${res.status}), proceeding without usernames.`);
+    return map;
+  }
+
+  const json = await res.json();
+  for (const u of json?.data ?? []) {
+    if (u?.id) {
+      map.set(u.id, {
+        username: u.username ?? "unknown",
+        name: u.name ?? u.username ?? "Unknown",
+        profile_image_url: u.profile_image_url,
+      });
+    }
+  }
+  return map;
 }

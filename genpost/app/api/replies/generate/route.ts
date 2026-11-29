@@ -6,11 +6,67 @@ import { getValidXToken } from "@/lib/x-oauth";
 import { getAmnesiaApiKey, getWritingContext } from "@/lib/amnesia";
 import { generateReplies } from "@/lib/gemini";
 import {
+  fetchUsersByIds,
+  getReplyClickQuotaForPlan,
   isTweetEligibleForReply,
   REPLY_RULES,
   searchRecentCandidateTweets,
   type CandidateXTweet,
 } from "@/lib/reply-rules";
+
+async function getUserReplyProfile(userId: string) {
+  try {
+    const rows = await query(
+      "SELECT plan, monthly_post_quota, posts_used_this_cycle, reply_clicks_quota, reply_clicks_used_this_cycle, x_username FROM public.users WHERE id = $1",
+      [userId]
+    );
+    return rows[0] ?? null;
+  } catch (err: any) {
+    const msg = String(err?.message || "");
+    if (msg.includes("reply_clicks_used_this_cycle") || msg.includes("reply_clicks_quota")) {
+      await query("ALTER TABLE public.users ADD COLUMN IF NOT EXISTS reply_clicks_quota int not null default 3");
+      await query("ALTER TABLE public.users ADD COLUMN IF NOT EXISTS reply_clicks_used_this_cycle int not null default 0");
+      const rows = await query(
+        "SELECT plan, monthly_post_quota, posts_used_this_cycle, reply_clicks_quota, reply_clicks_used_this_cycle, x_username FROM public.users WHERE id = $1",
+        [userId]
+      );
+      return rows[0] ?? null;
+    }
+    throw err;
+  }
+}
+
+// GET /api/replies/generate — current reply click usage & quota for the logged-in user
+export async function GET() {
+  try {
+    const session = await getServerSession(authOptions);
+    const userId = (session?.user as any)?.id;
+    if (!userId) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const userProfile = await getUserReplyProfile(userId);
+    if (!userProfile) {
+      return NextResponse.json({ error: "User profile not found" }, { status: 404 });
+    }
+
+    const plan = userProfile.plan ?? "free";
+    const storedQuota = userProfile.reply_clicks_quota;
+    const replyClicksQuota =
+      typeof storedQuota === "number" && storedQuota > 0
+        ? storedQuota
+        : getReplyClickQuotaForPlan(plan);
+
+    return NextResponse.json({
+      plan,
+      replyClicksUsed: userProfile.reply_clicks_used_this_cycle ?? 0,
+      replyClicksQuota,
+    });
+  } catch (err: unknown) {
+    console.error("GET /api/replies/generate error:", err);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+}
 
 export async function POST(request: Request) {
   try {
@@ -21,11 +77,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const users = await query(
-      "SELECT plan, monthly_post_quota, posts_used_this_cycle, x_username FROM public.users WHERE id = $1",
-      [userId]
-    );
-    const userProfile = users[0];
+    const userProfile = await getUserReplyProfile(userId);
     if (!userProfile) {
       return NextResponse.json({ error: "User profile not found" }, { status: 404 });
     }
@@ -34,6 +86,26 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Connect your X account first so GenPost can read posts and reply." },
         { status: 400 }
+      );
+    }
+
+    const plan = userProfile.plan ?? "free";
+    const replyClicksUsed = userProfile.reply_clicks_used_this_cycle ?? 0;
+    const storedQuota = userProfile.reply_clicks_quota;
+    const replyClicksQuota =
+      typeof storedQuota === "number" && storedQuota > 0
+        ? storedQuota
+        : getReplyClickQuotaForPlan(plan);
+
+    if (replyClicksUsed >= replyClicksQuota) {
+      return NextResponse.json(
+        {
+          error: "reply_quota_exceeded",
+          message: `You have used all ${replyClicksQuota} reply clicks. Buy a credit pack in Settings to add more.`,
+          replyClicksUsed,
+          replyClicksQuota,
+        },
+        { status: 403 }
       );
     }
 
@@ -61,19 +133,6 @@ export async function POST(request: Request) {
     }
 
     const targetCount = Math.min(REPLY_RULES.MAX_POSTS_READ_PER_CLICK, Math.max(1, Number(count) || 5));
-
-    // Check remaining quota
-    const used = userProfile.posts_used_this_cycle ?? 0;
-    const quota = userProfile.monthly_post_quota ?? 10;
-    if (used >= quota) {
-      return NextResponse.json(
-        {
-          error: "quota_exceeded",
-          message: `You have 0 posts remaining this cycle. Upgrade your plan for more.`,
-        },
-        { status: 403 }
-      );
-    }
 
     // Load user's reply history from DB to enforce Rule 6:
     // - Have not already replied to that exact post
@@ -104,7 +163,7 @@ export async function POST(request: Request) {
       }
     }
 
-    // Fetch recent candidate tweets from X (strictly capped at 15 posts read per click)
+    // 1. Run search/recent WITHOUT expansions=author_id (strictly capped at 15 posts read)
     const accessToken = await getValidXToken(userId);
     const candidates = await searchRecentCandidateTweets({
       accessToken,
@@ -112,7 +171,14 @@ export async function POST(request: Request) {
       keywords: cleanKeywords,
     });
 
-    // Apply all hardcoded rules + per-author 24h cap across the batch
+    // Increment reply click usage immediately after the X search runs
+    const nextReplyClicksUsed = replyClicksUsed + 1;
+    await query(
+      "UPDATE public.users SET reply_clicks_used_this_cycle = $1 WHERE id = $2",
+      [nextReplyClicksUsed, userId]
+    );
+
+    // 2. Filter the 15 posts with all hardcoded rules FIRST
     const eligibleCandidates: CandidateXTweet[] = [];
     const workingAuthorCounts = new Map(authorReplyCountLast24h);
     const seenTweetIds = new Set<string>();
@@ -141,13 +207,30 @@ export async function POST(request: Request) {
         scanned: candidates.length,
         eligible: 0,
         generated: 0,
+        replyClicksUsed: nextReplyClicksUsed,
+        replyClicksQuota,
         message: `No eligible posts were found in ${candidates.length} ${candidates.length === 1 ? "search" : "searches"}. Try different keywords or topics.`,
       });
     }
 
-    // Sort by engagement (likes + impressions) and take a small buffer so Gemini can filter unsafe posts
+    // Sort by engagement (likes + impressions) and take up to targetCount (+ small safety buffer)
     eligibleCandidates.sort((a, b) => b.likes - a.likes || b.impressions - a.impressions);
-    const candidatesForAI = eligibleCandidates.slice(0, Math.min(targetCount + 4, 24));
+    const candidatesForAI = eligibleCandidates.slice(0, Math.min(targetCount + 4, REPLY_RULES.MAX_POSTS_READ_PER_CLICK));
+
+    // 3. Only fetch user details (GET /2/users?ids=...) for the few unique authors that passed the rules
+    const authorMap = await fetchUsersByIds(
+      accessToken,
+      candidatesForAI.map((c) => c.author_id)
+    );
+    for (const c of candidatesForAI) {
+      const user = authorMap.get(c.author_id);
+      if (user) {
+        c.author_username = user.username;
+        c.author_name = user.name;
+        c.author_profile_image_url = user.profile_image_url;
+      }
+    }
+
     const candidateMap = new Map(candidatesForAI.map((c) => [c.id, c]));
 
     // Pull Amnesia voice memory if connected
@@ -224,6 +307,8 @@ export async function POST(request: Request) {
       eligible: eligibleCandidates.length,
       generated: insertedPosts.length,
       amnesiaUsed,
+      replyClicksUsed: nextReplyClicksUsed,
+      replyClicksQuota,
       ...(insertedPosts.length === 0
         ? {
             message: `No eligible posts were found in ${candidates.length} ${candidates.length === 1 ? "search" : "searches"}. Try different keywords or topics.`,

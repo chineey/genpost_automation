@@ -447,7 +447,7 @@ export default function DashboardPage() {
         <div className="panel mt-6 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="font-medium">
-              Monthly quota <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-accent-foreground capitalize">{profile.plan}</span>
+              Post credits <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-accent-foreground capitalize">{profile.plan}</span>
             </span>
             <span className="text-muted-foreground">
               {profile.posts_used_this_cycle} / {profile.monthly_post_quota} posts

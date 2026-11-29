@@ -11,17 +11,17 @@ const FEATURES = [
   { i: Brain, t: "Amnesia voice memory", d: "Your tone, opinions and phrases — remembered across every batch." },
   { i: CalendarClock, t: "Set-and-forget scheduling", d: "Approve, pick a time, and GenPost posts to X for you, even while you sleep." },
   { i: ImageIcon, t: "Media ready", d: "Attach up to 4 images or a single video to any post." },
-  { i: BarChart3, t: "Clear quotas", d: "Always see what's posted, failed and queued, and how many posts you've used this month." },
+  { i: BarChart3, t: "Clear quotas", d: "Always see what's posted, failed and queued, and how many post & reply credits you have left." },
   { i: ShieldCheck, t: "Secure X link", d: "OAuth 2.0 with encrypted tokens (AES-256-GCM). We never see your password." },
 ];
 
 const POST_TYPES = ["Question", "Hot Take", "Info", "Joke", "News", "Explanation"];
 
 const PLANS = [
-  { name: "Free", usd: "$0", ngn: "₦0", posts: "10 posts", features: ["AI draft generation", "1 X account", "Scheduling", "Images & video"], cta: "Start free", href: "/signup" },
-  { name: "Starter", usd: "$14", ngn: "₦5,500", posts: "30 posts", features: ["Everything in Free", "30 posts"], cta: "Get Starter", href: "/signup?plan=starter" },
-  { name: "Growth", usd: "$35", ngn: "₦11,000", posts: "100 posts", features: ["Everything in Starter", "100 posts"], cta: "Go Growth", href: "/signup?plan=growth", featured: true },
-  { name: "Agency", usd: "$89", ngn: "₦27,500", posts: "300 posts", features: ["Everything in Growth", "300 posts", "Cancel anytime"], cta: "Go Agency", href: "/signup?plan=agency" },
+  { name: "Free", usd: "$0", ngn: "₦0", posts: "10 posts · 3 reply clicks", features: ["AI draft generation", "3 reply clicks", "1 X account", "Scheduling", "Images & video"], cta: "Start free", href: "/signup" },
+  { name: "Starter", usd: "$14", ngn: "₦5,500", posts: "30 posts · 10 reply clicks", features: ["Everything in Free", "30 posts", "10 reply clicks"], cta: "Get Starter", href: "/signup?plan=starter" },
+  { name: "Growth", usd: "$35", ngn: "₦11,000", posts: "100 posts · 20 reply clicks", features: ["Everything in Starter", "100 posts", "20 reply clicks"], cta: "Go Growth", href: "/signup?plan=growth", featured: true },
+  { name: "Agency", usd: "$89", ngn: "₦27,500", posts: "300 posts · 60 reply clicks", features: ["Everything in Growth", "300 posts", "60 reply clicks", "Credits never expire"], cta: "Go Agency", href: "/signup?plan=agency" },
 ];
 
 export default function LandingPage() {
@@ -49,7 +49,7 @@ export default function LandingPage() {
               <Link href={session ? "/dashboard" : "/signup"} className="btn btn-loud px-6 py-3">{session ? "Go to dashboard" : "Start free"}</Link>
               <a href="#pricing" className="btn btn-ghost px-6 py-3">See pricing</a>
             </div>
-            <p className="mt-4 text-xs text-muted-foreground">No credit card required · 10 free posts · Cancel anytime</p>
+            <p className="mt-4 text-xs text-muted-foreground">No credit card required · 10 free posts · Pay once, use till exhausted</p>
           </div>
           <div className="panel rotate-1 p-5 shadow-xl">
             <div className="mb-4 flex items-center justify-between text-sm"><span className="font-semibold">This week</span><span className="text-muted-foreground">12 / 100 used</span></div>

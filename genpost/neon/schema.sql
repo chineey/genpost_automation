@@ -31,6 +31,8 @@ create table if not exists public.users (
                               check (plan in ('free', 'starter', 'growth', 'agency')),
   monthly_post_quota        int not null default 10,
   posts_used_this_cycle     int not null default 0,
+  reply_clicks_quota        int not null default 3,
+  reply_clicks_used_this_cycle int not null default 0,
   cycle_reset_at            timestamptz default (now() + interval '30 days'),
 
   created_at                timestamptz not null default now(),
@@ -76,6 +78,8 @@ create index if not exists idx_users_paystack
 -- existing table, so add it explicitly here too)
 alter table public.users add column if not exists x_user_id text;
 alter table public.users add column if not exists amnesia_api_key text;
+alter table public.users add column if not exists reply_clicks_quota int not null default 3;
+alter table public.users add column if not exists reply_clicks_used_this_cycle int not null default 0;
 
 -- One X account may only ever be linked to a single Genpost user.
 -- Partial index (rather than a plain unique constraint) so multiple
@@ -114,6 +118,7 @@ begin
   update public.users
   set
     posts_used_this_cycle = 0,
+    reply_clicks_used_this_cycle = 0,
     cycle_reset_at = now() + interval '30 days'
   where cycle_reset_at <= now();
 end;

@@ -5,15 +5,15 @@ import { Brain, Loader2, Check } from "lucide-react";
 import type { Currency } from "@/lib/geo";
 
 const USD_PLANS = [
-  { key: "starter", name: "Starter", price: "$14", posts: 30 },
-  { key: "growth", name: "Growth", price: "$35", posts: 100, featured: true },
-  { key: "agency", name: "Agency", price: "$89", posts: 300 },
+  { key: "starter", name: "Starter", price: "$14", posts: 30, replyClicks: 10 },
+  { key: "growth", name: "Growth", price: "$35", posts: 100, replyClicks: 20, featured: true },
+  { key: "agency", name: "Agency", price: "$89", posts: 300, replyClicks: 60 },
 ];
 
 const NGN_PLANS = [
-  { key: "starter", name: "Starter", price: "₦5,500", posts: 30 },
-  { key: "growth", name: "Growth", price: "₦11,000", posts: 100, featured: true },
-  { key: "agency", name: "Agency", price: "₦27,500", posts: 300 },
+  { key: "starter", name: "Starter", price: "₦5,500", posts: 30, replyClicks: 10 },
+  { key: "growth", name: "Growth", price: "₦11,000", posts: 100, replyClicks: 20, featured: true },
+  { key: "agency", name: "Agency", price: "₦27,500", posts: 300, replyClicks: 60 },
 ];
 
 interface Profile {
@@ -370,8 +370,11 @@ export default function SettingsPage() {
       )}
 
       <section className="panel p-6">
-        <h2 className="text-lg font-semibold">{profile?.has_subscription ? "Change plan" : "Upgrade plan"}</h2>
-        {!regionLoading && <p className="mb-4 text-xs text-muted-foreground">Prices in {currency === "ngn" ? "NGN" : "USD"} via Paystack</p>}
+        <h2 className="text-lg font-semibold">Buy credits / Top up</h2>
+        <p className="mt-1 mb-4 text-xs text-muted-foreground">
+          Pay once and use until exhausted. Buying again adds straight onto your remaining balance.
+          {!regionLoading && ` · Prices in ${currency === "ngn" ? "NGN" : "USD"} via Paystack.`}
+        </p>
         <div className="grid gap-3 sm:grid-cols-3">
           {plans.map((p) => {
             const isCurrent = p.key === currentPlan;
@@ -379,19 +382,15 @@ export default function SettingsPage() {
               <div key={p.key} className={`rounded-xl border p-4 ${isCurrent || p.featured ? "border-primary" : ""}`}>
                 <p className="font-semibold">{p.name}</p>
                 <p className="font-display text-2xl font-bold">{p.price}</p>
-                <p className="text-xs text-muted-foreground">{p.posts} posts</p>
-                {isCurrent ? (
-                  <button disabled className="btn btn-ghost mt-3 w-full"><Check className="size-4" />Current</button>
-                ) : (
-                  <button onClick={() => handleCheckout(p.key)} disabled={!!checkoutLoading} className="btn btn-loud mt-3 w-full">
-                    {checkoutLoading === p.key ? <Loader2 className="size-4 animate-spin" /> : "Pay with Paystack"}
-                  </button>
-                )}
+                <p className="text-xs text-muted-foreground">+{p.posts} posts · +{p.replyClicks} reply clicks</p>
+                <button onClick={() => handleCheckout(p.key)} disabled={!!checkoutLoading} className="btn btn-loud mt-3 w-full">
+                  {checkoutLoading === p.key ? <Loader2 className="size-4 animate-spin" /> : isCurrent ? "Top up pack" : "Buy pack"}
+                </button>
               </div>
             );
           })}
         </div>
-        <p className="mt-3 text-xs text-muted-foreground">Payments processed securely by Paystack.</p>
+        <p className="mt-3 text-xs text-muted-foreground">One-time payment via Paystack. Credits never expire.</p>
       </section>
 
       <section className="rounded-2xl border border-destructive/40 bg-destructive/5 p-6">

@@ -2,19 +2,6 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 
-const PAYSTACK_PLAN_CODES: Record<string, Record<string, string>> = {
-  ngn: {
-    starter: process.env.PAYSTACK_STARTER_PLAN_CODE!,
-    growth: process.env.PAYSTACK_GROWTH_PLAN_CODE!,
-    agency: process.env.PAYSTACK_AGENCY_PLAN_CODE!,
-  },
-  usd: {
-    starter: process.env.PAYSTACK_STARTER_USD_PLAN_CODE!,
-    growth: process.env.PAYSTACK_GROWTH_USD_PLAN_CODE!,
-    agency: process.env.PAYSTACK_AGENCY_USD_PLAN_CODE!,
-  },
-};
-
 const PAYSTACK_PLAN_AMOUNTS: Record<string, Record<string, number>> = {
   ngn: {
     starter: 550000,   // ₦5,500
@@ -42,22 +29,22 @@ export async function POST(request: Request) {
     const appUrl = process.env.NEXT_PUBLIC_APP_URL!;
 
     const selectedCurrency = currency === "ngn" ? "ngn" : "usd";
-    const planCode = PAYSTACK_PLAN_CODES[selectedCurrency]?.[planKey];
     const planAmount = PAYSTACK_PLAN_AMOUNTS[selectedCurrency]?.[planKey];
 
-    if (!planCode || !planAmount) {
-      console.error("Checkout Configuration Error: Plan code or amount not found for", { selectedCurrency, planKey });
-      return NextResponse.json({ error: "Invalid plan or currency configuration. Please ensure environment variables are set." }, { status: 400 });
+    if (!planAmount) {
+      console.error("Checkout Configuration Error: Plan amount not found for", { selectedCurrency, planKey });
+      return NextResponse.json({ error: "Invalid plan or currency selection." }, { status: 400 });
     }
 
-    console.log("Paystack Initialize Request:", {
+    console.log("Paystack Initialize One-Time Pack Request:", {
       email: userEmail,
       amount: planAmount,
-      plan: planCode,
+      planKey,
       currency: selectedCurrency.toUpperCase(),
       callback_url: `${appUrl}/dashboard/settings?payment=success`,
     });
 
+    // One-time credit pack payment (no recurring Paystack `plan` code)
     const res = await fetch("https://api.paystack.co/transaction/initialize", {
       method: "POST",
       headers: {
@@ -67,7 +54,6 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         email: userEmail,
         amount: planAmount,
-        plan: planCode,
         currency: selectedCurrency.toUpperCase(),
         metadata: { user_id: userId, plan_key: planKey },
         callback_url: `${appUrl}/dashboard/settings?payment=success`,
