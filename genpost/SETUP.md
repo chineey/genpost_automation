@@ -1,184 +1,122 @@
-# Genpost — Setup Guide
+# GenPost — Setup Guide
 
-Everything you need to get Genpost running. Complete these steps **in order** before testing.
-
----
-
-## 1. Neon Database Setup
-
-### 1a. Create a Project
-1. Go to [neon.tech](https://neon.tech) and sign up for a free account.
-2. Create a new project (e.g. `genpost`) and select the closest region.
-
-### 1b. Get Your Connection String
-In your Neon dashboard under **Connection Details**:
-- Ensure "Pooled connection" is checked (recommended for serverless environments).
-- Copy the **Connection String** → `NEON_DATABASE_URL`
-
-### 1c. Run the Schema
-1. Go to **SQL Editor** in the Neon console.
-2. Paste the entire contents of [`neon/schema.sql`](./neon/schema.sql).
-3. Click **Run**.
+Follow these steps in order to run GenPost locally or deploy it to production.
 
 ---
 
-## 1.5 NextAuth (Auth.js) Secret Setup
+## 1. Neon Database
 
-Generate a secure secret key to sign your authentication session tokens:
+1. Sign up at [neon.tech](https://neon.tech) and create a project (e.g., `genpost`).
+2. Under **Connection Details**, copy your **Pooled connection** string → `NEON_DATABASE_URL`.
+3. Open the **SQL Editor** in Neon and run:
+   - [`neon/schema.sql`](./neon/schema.sql)
+   - [`neon/migration.sql`](./neon/migration.sql)
+
+---
+
+## 2. NextAuth Secret
+
+Generate a secret key to sign login session cookies:
 ```bash
-# On Linux / macOS / Git Bash / WSB:
 openssl rand -base64 32
 ```
-Or use a secure random string and assign it to `NEXTAUTH_SECRET` in your `.env.local`.
-
-
----
-
-## 2. X (Twitter) Developer App
-
-### 2a. Create an App
-1. Go to [developer.x.com](https://developer.x.com) → Projects & Apps → Create App.
-2. Create a **Project** first (required), then create an **App** inside it.
-
-### 2b. Configure OAuth 2.0
-In your App settings → **User authentication settings**:
-- **OAuth 2.0**: Enable ✓
-- **Type of App**: Web App, Automated App or Bot
-- **App permissions**: Read and Write
-- **Callback URI**: 
-  - `http://localhost:3000/api/auth/x/callback` (development)
-  - `https://yourdomain.com/api/auth/x/callback` (production)
-- **Website URL**: Your domain
-
-### 2c. Get Your Keys
-Go to **Keys and Tokens**:
-- Copy **Client ID** → `NEXT_PUBLIC_X_CLIENT_ID` and `X_CLIENT_ID`
-- Copy **Client Secret** → `X_CLIENT_SECRET`
-
-### 2d. Load API Credits
-Go to your X Developer Portal billing section and add credits so posts can go through.
-Set a **spending cap** to prevent runaway costs if there's a bug.
-
-> **X API cost reminder:** $0.015/plain post, $0.20/post with link (as of mid-2026). Price your plans to cover this.
+Save it as `NEXTAUTH_SECRET` in `.env.local`.
 
 ---
 
-## 3. Token Encryption Key
+## 3. X (Twitter) Developer App
 
-Generate a secure 32-byte (256-bit) key in your terminal:
+1. Go to [developer.x.com](https://developer.x.com) and create a **Project** and **App**.
+2. Open **User authentication settings** and set:
+   - **OAuth 2.0**: Enabled
+   - **Type of App**: Web App, Automated App or Bot
+   - **App permissions**: Read and Write
+   - **Callback URI**:
+     - `http://localhost:3000/api/auth/x/callback` (local dev)
+     - `https://yourdomain.com/api/auth/x/callback` (production)
+   - **Website URL**: Your app URL
+3. Under **Keys and Tokens**, copy:
+   - **Client ID** → `NEXT_PUBLIC_X_CLIENT_ID` and `X_CLIENT_ID`
+   - **Client Secret** → `X_CLIENT_SECRET`
+4. Add API credits in the X Developer Portal billing tab and set a spending cap.
+   - *Reminder*: X charges **\$0.015** per plain post, **\$0.20** per post with a link, **\$0.005** per post read, and **\$0.010** per user read.
+
+---
+
+## 4. Token Encryption Key
+
+Generate a 32-byte (64-hex-character) key used to encrypt X tokens and Amnesia API keys in the database:
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
-Copy the output → `TOKEN_ENCRYPTION_KEY`.
+Save it as `TOKEN_ENCRYPTION_KEY` in `.env.local`.
 
-**This key protects your users' X access tokens. Keep it secret and never rotate it without migrating existing encrypted tokens.**
-
----
-
-## 4. Gemini API
-
-1. Go to [aistudio.google.com](https://aistudio.google.com) → Get API Key.
-2. Copy it → `GEMINI_API_KEY`.
+> **Important:** Never change this key in production without re-encrypting existing tokens, or users will have to reconnect their X and Amnesia accounts.
 
 ---
 
-## 5. Paystack Setup (NGN & USD Billing)
+## 5. Google Gemini API
 
-### 5a. Create an Account
-Go to [paystack.com](https://paystack.com) → Sign up → verify your business.
-
-### 5b. Get API Keys
-Settings → API Keys & Webhooks:
-- **Secret Key** → `PAYSTACK_SECRET_KEY`
-
-### 5c. Create Plans
-Go to **Subscriptions → Plans → Create Plan**. Create plans in both currencies:
-
-#### Naira Plans (NGN)
-| Plan Name | Amount | Interval |
-|---|---|---|
-| Genpost Starter NGN | 5,500 | monthly |
-| Genpost Growth NGN | 11,000 | monthly |
-| Genpost Agency NGN | 27,500 | monthly |
-
-Copy each Naira **Plan Code** (starts with `PLN_...`) to `PAYSTACK_STARTER_PLAN_CODE`, `PAYSTACK_GROWTH_PLAN_CODE`, and `PAYSTACK_AGENCY_PLAN_CODE`.
-
-#### US Dollar Plans (USD)
-| Plan Name | Amount | Interval |
-|---|---|---|
-| Genpost Starter USD | 14.00 | monthly |
-| Genpost Growth USD | 35.00 | monthly |
-| Genpost Agency USD | 89.00 | monthly |
-
-Copy each US Dollar **Plan Code** (starts with `PLN_...`) to `PAYSTACK_STARTER_USD_PLAN_CODE`, `PAYSTACK_GROWTH_USD_PLAN_CODE`, and `PAYSTACK_AGENCY_USD_PLAN_CODE`.
-
-### 5d. Set Up Webhook
-Settings → API Keys & Webhooks → Webhook URL:
-`https://yourdomain.com/api/webhooks/paystack`
-
-Events: `subscription.create`, `subscription.disable`, `charge.success`
+1. Go to [aistudio.google.com](https://aistudio.google.com) and create an API key.
+2. Save it as `GEMINI_API_KEY` in `.env.local`.
 
 ---
 
-## 7. Trigger.dev Setup (Publishing Engine)
+## 6. Cloudinary (Image & Video Uploads)
 
-### 7a. Create an Account
-Go to [trigger.dev](https://trigger.dev) → Sign up → Create a Project.
+1. Create a free account at [cloudinary.com](https://cloudinary.com).
+2. From your Cloudinary Dashboard, copy:
+   - `CLOUDINARY_CLOUD_NAME`
+   - `CLOUDINARY_API_KEY`
+   - `CLOUDINARY_API_SECRET`
 
-### 7b. Initialize in the App
+---
+
+## 7. Paystack (One-Time Credit Top-Ups)
+
+GenPost charges one-time payments (no recurring Paystack plans required):
+1. Create an account at [paystack.com](https://paystack.com) and copy your **Secret Key** → `PAYSTACK_SECRET_KEY`.
+2. Under **Settings → API Keys & Webhooks**, set your **Webhook URL** to:
+   `https://yourdomain.com/api/webhooks/paystack`
+   Make sure `charge.success` events are enabled.
+
+---
+
+## 8. Amnesia (Optional Voice Memory)
+
+Users connect their own Amnesia account directly from **Settings** by pasting their personal Amnesia API key (`ak_...`).
+- Set `AMNESIA_API_URL` in `.env.local` (defaults to `https://amnesia-io.onrender.com`).
+
+---
+
+## 9. Trigger.dev (Scheduled Publishing Worker)
+
+1. Sign up at [trigger.dev](https://trigger.dev) and create a project.
+2. Link it inside `genpost/` (or update `project` in [`trigger.config.ts`](./trigger.config.ts)):
+   ```bash
+   cd genpost
+   npx trigger.dev@latest init
+   ```
+3. Copy your **Secret Key** from Trigger.dev → `TRIGGER_SECRET_KEY`.
+4. Deploy the `publish-scheduled-posts` cron task:
+   ```bash
+   npx trigger.dev@latest deploy
+   ```
+   *(Remember to re-run `npx trigger.dev@latest deploy` whenever you change `trigger/` or `lib/x-publish.ts`.)*
+
+---
+
+## 10. Run Locally & Deploy
+
 ```bash
 cd genpost
-npx trigger.dev@latest init
-```
-Follow prompts to link to your project.
-
-### 7c. Get Your Key
-Dashboard → Project → API Keys → Copy the **Secret Key** → `TRIGGER_SECRET_KEY`.
-
-### 7d. Deploy the Task
-```bash
-npx trigger.dev@latest deploy
-```
-Your `publish-scheduled-posts` cron task will appear in the Trigger.dev dashboard running every minute.
-
----
-
-## 8. Environment Variables
-
-Copy the template and fill everything in:
-```bash
 cp .env.local.example .env.local
-```
-
-Then edit `.env.local` with all your keys from the steps above.
-
----
-
-## 9. Run Locally
-
-```bash
+# Fill in all variables above, then:
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
-
----
-
-## 10. Deploy to Vercel
-
-1. Push the `genpost/` folder to a GitHub repo.
-2. Go to [vercel.com](https://vercel.com) → Import Project → select your repo.
-3. In Vercel's **Environment Variables** panel, add every variable from `.env.local`.
-4. Set `NEXT_PUBLIC_APP_URL` to your Vercel production URL.
-5. Deploy.
-
-> After deploying, update your X Developer App's **Callback URI** to your production URL, and update your Paystack webhook URL too.
-
----
-
-## Maintenance Reminders
-
-- **X API pricing**: Check X's pricing page periodically — rates changed multiple times in 2026.
-- **Token refresh failures**: Watch Trigger.dev logs for X token refresh errors (silent publishing failures).
-- **Quota reset**: The `reset_monthly_quotas()` SQL function must be scheduled. Set it up in Supabase → Database → Cron Jobs.
-- **NGN price drift**: Review NGN prices quarterly as the naira depreciates over time.
+For production on **Vercel**:
+1. Connect your GitHub repository and set the Root Directory to `genpost`.
+2. Add all variables from `.env.local` in Vercel's **Environment Variables** settings.
+3. Set `NEXTAUTH_URL` and `NEXT_PUBLIC_APP_URL` to your production Vercel URL.
+4. Update your X App **Callback URI** and Paystack **Webhook URL** to match your production URL.

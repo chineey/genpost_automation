@@ -1,31 +1,39 @@
-# Genpost Application Directory
+# GenPost Application (`genpost/`)
 
-This folder contains the core Next.js application codebase for Genpost.
+This folder contains the Next.js App Router web app, API routes, database schema, and Trigger.dev background worker for GenPost.
 
-Please refer to the following documents for comprehensive information:
-*   [**Main Project README**](../README.md): Tech stack details and quick start guide.
-*   [**How It Works (System Architecture & Under the Hood)**](../how_it_works.md): Detailed explanation of database schemas, token encryption, AI generation prompt structuring, chunked X media upload flow, and geo-routing. **Perfect for interviewers.**
-*   [**Setup Guide (SETUP.md)**](./SETUP.md): Step-by-step instructions for setting up Neon Postgres, NextAuth, Twitter Developer App, Token Encryption Key, Gemini API, Paystack Billing, Trigger.dev Background Worker, and local execution.
+## Key Docs
+
+- [**Main README**](../README.md) — Overview and tech stack.
+- [**How It Works**](../how_it_works.md) — Plain-English guide to pages, reply rules, X v2 media uploads, Amnesia memory, and pay-as-you-go billing.
+- [**Setup Guide (`SETUP.md`)**](./SETUP.md) — Step-by-step environment, database, and deployment setup.
 
 ---
 
-## ⚡ Quick Dev Commands
+## Folder Map
 
-Run these inside this directory (`genpost/`):
+- `app/` — Pages (`/`, `/login`, `/signup`, `/dashboard`, `/dashboard/reply`, `/dashboard/new`, `/dashboard/connect-x`, `/dashboard/settings`) and API routes (`app/api/**`).
+- `components/` — Shared UI components (`Logo`, `PublicNav`, `AuthShell`).
+- `lib/` — Core helpers (`amnesia.ts`, `auth.ts`, `cloudinary.ts`, `crypto.ts`, `db.ts`, `gemini.ts`, `geo.ts`, `reply-rules.ts`, `x-oauth.ts`, `x-publish.ts`).
+- `trigger/` — Trigger.dev scheduled task (`publish-scheduled-posts.ts`).
+- `neon/` — Postgres schema (`schema.sql`) and media tables (`migration.sql`).
 
-1.  **Install dependencies**:
-    ```bash
-    npm install
-    ```
-2.  **Start development server**:
-    ```bash
-    npm run dev
-    ```
-3.  **Start Trigger.dev dev server**:
-    ```bash
-    npx trigger.dev@latest dev
-    ```
-4.  **Deploy Trigger.dev tasks**:
-    ```bash
-    npx trigger.dev@latest deploy
-    ```
+---
+
+## Quick Dev Commands
+
+Run these inside `genpost/`:
+
+```bash
+# 1. Install dependencies
+npm install
+
+# 2. Start the Next.js dev server
+npm run dev
+
+# 3. Run the Trigger.dev worker locally
+npx trigger.dev@latest dev
+
+# 4. Deploy the Trigger.dev worker to production
+npx trigger.dev@latest deploy
+```
